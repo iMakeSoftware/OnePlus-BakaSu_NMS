@@ -755,7 +755,9 @@ runs:
         # ktimestamp/kcompiler are excluded on purpose -- they only reach compile.h, one object.
         # The KSU sha is excluded too: it moves almost daily, and ccache already keys
         # each object on its own inputs, so a new commit only recompiles what it touched.
-        cfg="$(jq -Sc 'del(.ktimestamp, .kcompiler)' <<<"$FP_CONFIG")"
+        # susfs_ref arrives as the run's resolved commit; key it as auto so a pin bump keeps the cache.
+        if [[ "$FP_SUSFS" =~ ^[0-9a-f]{40}$ ]]; then FP_SUSFS=auto; fi
+        cfg="$(jq -Sc 'del(.ktimestamp, .kcompiler, .stock_release)' <<<"$FP_CONFIG")"
         fp="$(printf '%s\0' \
           "$FP_OPT" "$FP_MLGO" "$FP_AFDO" "$FP_ADIOS" "$FP_BORE" "$FP_BORE_ON" \
           "$FP_SPOOF" "$FP_SUSFS" "$FP_NOMOUNT" "$FP_PATCHES" "$cfg" \
@@ -1001,6 +1003,21 @@ runs:
     - name: Fix OPlus task_struct KABI slots
       shell: bash
       run: python3 -I "$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/fix_oplus_task_struct_kabi.py"
+
+    - name: Pin KABI type strings
+      if: ${{ env.OP_KABI_PIN != '' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$COMMON_KERNEL_FOLDER"
+        for n in ${OP_KABI_PIN//,/ }; do
+          [[ "$n" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::bad kabi_pin name '$n'"; exit 1; }
+          p="$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/kabi/$KERNEL_VER/$n.patch"
+          [ -f "$p" ] || { echo "::error::no KABI pin $n for $KERNEL_VER"; exit 1; }
+          if patch -p1 -R --dry-run -s -f -F0 < "$p" >/dev/null 2>&1; then echo "$n: already present"; continue; fi
+          patch -p1 -s -f -F0 --no-backup-if-mismatch < "$p" || { echo "::error::KABI pin $n does not apply"; exit 1; }
+          echo "$n: applied"
+        done
 
     - name: Fix MTK firmware dotdot exception
       if: ${{ env.KERNEL_VER == '5.10' && (startsWith(env.OP_SOC, 'dimensity') || startsWith(env.OP_SOC, 'helio')) }}
@@ -1649,9 +1666,11 @@ runs:
         cd "$COMMON_KERNEL_FOLDER"
         
         echo "Applying patch to enable SYSVIPC without breaking ABI"
-        case "$OP_BRANCH" in
-          nms/sm8850|nms/sm8845)
-            patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_a16-6.12.patch"
+        [ "$KERNEL_VER" = "6.12" ] && ds_branch=a16-6.12 || ds_branch="$OP_BRANCH"
+        case "$ds_branch" in
+          a16-6.12)
+            # hidden from bindgen so the Rust exports keep stock CRCs
+            patch -p1 --forward < "$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_a16-6.12.patch"
             ;;
           nms/sm8550|nms/sm7550)
             patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_1_2_3.patch"
@@ -1914,13 +1933,33 @@ runs:
         mkdir -p out
         CUSTOM_LOCALVERSION="-${ANDROID_VER}-${OP_UNAME}"
         echo "CUSTOM_LOCALVERSION=$CUSTOM_LOCALVERSION" >> "$GITHUB_ENV"
+        # uname -r and /proc/version report the firmware's stock release; vermagic keeps the real one.
+        if [[ -n "${OP_STOCK_RELEASE:-}" ]]; then
+          [[ "$OP_STOCK_RELEASE" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || { echo "::error::bad stock_release '$OP_STOCK_RELEASE'"; exit 1; }
+          f=init/version-timestamp.c; [[ -f "$f" ]] || f=init/version.c
+          sed -i -e "s|^\(\s*\.release\s*=\s*\)UTS_RELEASE,|\1\"$OP_STOCK_RELEASE\",|" \
+                 -e "s|\"Linux version \" UTS_RELEASE \" (\"|\"Linux version $OP_STOCK_RELEASE (\"|" "$f"
+          [[ $(grep -cF "$OP_STOCK_RELEASE" "$f") -eq 2 ]] || { echo "::error::$f layout changed; stock_release not applied"; exit 1; }
+          echo "Reported release: $OP_STOCK_RELEASE"
+        fi
         # stock compiler text in /proc/version when building with a non-stock clang
-        if [[ -n "${OP_KCOMPILER:-}" ]]; then
+        kc="${OP_KCOMPILER:-}"
+        if [[ -z "$kc" && -n "${OP_ZYC_COMPILER:-}" ]]; then
+          # no kcompiler: take what the config's stock clang would print (mkcompile_h format)
+          stock="$CONFIG_FOLDER/${OP_C_COMPILER:-}"
+          [[ -n "${OP_C_COMPILER:-}" && -x "$stock/clang" && -x "$stock/ld.lld" ]] \
+            || { echo "::error::zyc_compiler without kcompiler needs c_compiler's clang and ld.lld"; exit 1; }
+          cc_text="$("$stock/clang" --version | head -n 1)"
+          ld_text="$(LC_ALL=C "$stock/ld.lld" -v | head -n 1 | sed -e 's/(compatible with [^)]*)//' -e 's/[[:space:]]*$//')"
+          [[ -n "$cc_text" && -n "$ld_text" ]] || { echo "::error::could not read the stock clang version"; exit 1; }
+          kc="$cc_text, $ld_text"
+        fi
+        if [[ -n "$kc" ]]; then
           sed -i -e 's/"${CC_VERSION}, ${LD_VERSION}"/"${KBUILD_BUILD_COMPILER:-${CC_VERSION}, ${LD_VERSION}}"/' \
                  -e 's/"$CC_VERSION, $LD_VERSION"/"${KBUILD_BUILD_COMPILER:-$CC_VERSION, $LD_VERSION}"/' scripts/mkcompile_h
           grep -qF 'KBUILD_BUILD_COMPILER' scripts/mkcompile_h || { echo "::error::scripts/mkcompile_h layout changed"; exit 1; }
-          echo "KBUILD_BUILD_COMPILER=$OP_KCOMPILER" >> "$GITHUB_ENV"
-          echo "LINUX_COMPILER: $OP_KCOMPILER"
+          echo "KBUILD_BUILD_COMPILER=$kc" >> "$GITHUB_ENV"
+          echo "LINUX_COMPILER: $kc"
         fi
 
     - name: Disable GPUEB
@@ -2067,7 +2106,7 @@ runs:
         echo "::group::Apply BORE scheduler"
 
         # All five versions are wired. Static-verified 2026-11-06 against every
-        # distinct OnePlus tree in configs/a16 (28 trees): 0 rejects, 0 dangling
+        # distinct OnePlus tree in configs/ (28 trees): 0 rejects, 0 dangling
         # refs to ifdef'd-away symbols, 0 export delta, and sched_entity KABI
         # slot 1 free everywhere (all four slots plain ANDROID_KABI_RESERVE).
         case "${KERNEL_VER}" in
@@ -2922,7 +2961,7 @@ runs:
         MOD="$RUNNER_TEMP/rekernel_module"
         rm -rf "$MOD"; mkdir -p "$MOD"
         cp "$WORK/rekernel.ko" "$MOD/"
-        printf '%s\n' "$KREL" > "$MOD/kernel.release"
+        printf '%s\n' "${OP_STOCK_RELEASE:-$KREL}" > "$MOD/kernel.release"
         cat > "$MOD/module.prop" <<EOF
         id=rekernel
         name=Re-Kernel
@@ -3047,8 +3086,9 @@ runs:
         fi
         
         if [ -f "$COMMON_KERNEL_FOLDER/build.log" ]; then
+          # -Woverride-module is clang retargeting Rust output (6.12.58 tree), not a code warning.
           WARNINGS_COUNT="$(grep -iE '\bwarning:' "$COMMON_KERNEL_FOLDER/build.log" 2>/dev/null \
-            | grep -cvE '(Kconfig|defconfig):[0-9]+:warning:' || true)"
+            | grep -cvE '(Kconfig|defconfig):[0-9]+:warning:|\[-Woverride-module\]' || true)"
           [ -n "$WARNINGS_COUNT" ] || WARNINGS_COUNT="0"
         else
           WARNINGS_COUNT="0"

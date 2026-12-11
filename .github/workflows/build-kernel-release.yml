@@ -28,23 +28,28 @@ on:
         required: true
         type: choice
         options:
-          - A16
+          - All
           - android16-6.12
           - android15-6.6
           - android14-6.1
           - android13-5.15
           - android12-5.10
-        default: A16
+        default: All
       op_target_model:
         description: 'Optional exact/prefix model, or a comma-separated list: OP12, OP13-CPH, OP-NORD-4, OP12-6.1.118. Case-sensitive. Empty = all.'
         required: false
         type: string
         default: ''
+      same_firmware_kernels:
+        description: 'Also build the newer kernels made for a selected config''s firmware: OP-SNAPDRAGON-6.12.69 adds its 6.12.81 and 6.12.92. Untick to build the target alone.'
+        required: false
+        type: boolean
+        default: true
       ksu_options:
-        description: 'Enter BakaSU build json. hash = any branch, tag or sha in Baka-SU/BakaSU.'
+        description: 'Enter BakaSU build json. hash = pinned (the commit in .github/pins.json), or any branch, tag or sha in Baka-SU/BakaSU.'
         required: true
         type: string
-        default: '[{"type":"BAKASU","hash":"main"}]'
+        default: '[{"type":"BAKASU","hash":"pinned"}]'
       optimize_level:
         description: "Compiler optimization level"
         required: true
@@ -100,10 +105,10 @@ on:
         type: boolean
         default: true
       susfs_ref:
-        description: 'simonpunk/susfs4ksu ref to patch SUSFS into every kernel. auto = the gki branch matching each device, a branch/tag/40-char SHA pins it (a release you want to reproduce should pass a SHA), off (also none or -1) = build without SUSFS.'
+        description: 'simonpunk/susfs4ksu ref to patch SUSFS into every kernel. pinned = the per-branch commits in .github/pins.json, auto = the tip of the gki branch matching each device, a branch/tag/40-char SHA picks one, off (also none or -1) = build without SUSFS. Resolved to one commit per branch before any job starts.'
         required: false
         type: string
-        default: auto
+        default: pinned
       nomount_ref:
         description: 'NoMount-Suite branch/ref for the Prism engine src + patches (default main; set a branch to validate it before it is released). The engine ships inside the Suite repo, under hookless/.'
         required: false
@@ -152,11 +157,18 @@ jobs:
           input="${{ github.event.inputs.op_model }}"
           target_model="${{ github.event.inputs.op_target_model }}"
           ksu_options_raw='${{ github.event.inputs.ksu_options }}'
-          if ! ksu_options_normalized=$(echo "$ksu_options_raw" | jq -c 'map(if .type then .type |= ascii_upcase | if .hash == null then .hash = "main" else . end else error("No type found") end)' 2>&1); then
+          if ! ksu_options_normalized=$(echo "$ksu_options_raw" | jq -c 'map(if .type then .type |= ascii_upcase | if .hash == null then .hash = "pinned" else . end else error("No type found") end)' 2>&1); then
             echo "::error::ksu_options validation failed: $ksu_options_normalized"
             exit 1
           fi
           
+          ksu_pin_sha=""
+          if [ "$(jq -r '.[0].hash' <<<"$ksu_options_normalized")" = pinned ]; then
+            ksu_pin_sha="$(jq -r '.ksu.sha' .github/pins.json)"
+            [[ "$ksu_pin_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::.github/pins.json ksu.sha is not a commit sha"; exit 1; }
+            ksu_options_normalized="$(jq -c --arg r "$(jq -r '.ksu.ref' .github/pins.json)" '.[0].hash = $r' <<<"$ksu_options_normalized")"
+          fi
+          echo "ksu_pin_sha=$ksu_pin_sha" >> "$GITHUB_OUTPUT"
           echo "ksu_options_normalized=$ksu_options_normalized" >> $GITHUB_OUTPUT
           
           echo "[" > matrix.json
@@ -175,7 +187,7 @@ jobs:
           jq_filter="."
           
           case "$input" in
-            A16)
+            All)
               jq_filter="map(select(.os_version == \"A16\"))"
               ;;
             android*-*.*)
@@ -184,7 +196,6 @@ jobs:
               jq_filter="map(select(.os_version == \"A16\")) | map(select(.android_version == \"$av\" and .kernel_version == \"$kv\"))"
               
               echo "ℹ️  Android-Kernel filter applied: $av-$kv"
-              echo "   Restricted to: A16 only"
               ;;
             *)
               echo "::warning::Unknown input '$input'. Using empty filter."
@@ -204,6 +215,27 @@ jobs:
                   | map(. as $t | $row.model == $t or (($row.model | startswith($t + "-")) and ($row.model[($t | length) + 1:] | test("^[0-9]"))))
                   | any))
             ')
+            # A config whose stock_release is a selected config's own banner is made for
+            # the same firmware (6.12.81/.92 report 6.12.69), so it rides along.
+            if [ "${{ github.event.inputs.same_firmware_kernels }}" != "false" ]; then
+              pool=$(jq -c "$jq_filter" matrix.json)
+              expanded=$(jq -c --argjson pool "$pool" '
+                def sub_re: "-[0-9]+\\.[0-9]+\\.[0-9]+$";
+                def base: .model | sub(sub_re; "");
+                . as $sel
+                | ($sel | map(select(.uname and (.model | test(sub_re))))
+                        | map({b: base, fw: ((.model | capture("-(?<v>[0-9]+\\.[0-9]+\\.[0-9]+)$").v) + "-" + .android_version + "-" + .uname)})) as $fws
+                | ($sel | map(.model)) as $have
+                | $sel + ($pool | map(select(. as $r
+                    | ($have | index($r.model)) == null
+                      and ($fws | any(.b == ($r | base) and .fw == $r.stock_release)))))
+              ' <<< "$filtered")
+              added=$(jq -r --argjson before "$filtered" '[.[].model] - [$before[].model] | join(", ")' <<< "$expanded")
+              if [ -n "$added" ]; then
+                echo "➕ Also building $added: made for the firmware of a selected config (untick same_firmware_kernels to skip)"
+                filtered="$expanded"
+              fi
+            fi
           else
             echo "ℹ️  No target model selected. Building all configs matching op_model='$input'."
           fi
@@ -261,6 +293,7 @@ jobs:
           
           ksu_type=$(echo "$ksu_options_normalized" | jq -r '.[0].type')
           ksu_ref=$(echo "$ksu_options_normalized" | jq -r '.[0].hash')
+          ksu_ref="${ksu_pin_sha:-$ksu_ref}"
           
           KSU_REPO_OWNER="Baka-SU"
           KSU_REPO_NAME="BakaSU"
@@ -361,9 +394,29 @@ jobs:
           susfs_version=""
           if [ -n "$SUSFS_REF" ]; then
             susfs_plan=""
+            susfs_shas="{}"
             for key in $(echo "$merged_matrix" | jq -r '.[] | "\(.android_version)-\(.kernel_version)"' | sort -u); do
               branch="gki-$key"
-              ref="$SUSFS_REF"; [ "$ref" = auto ] && ref="$branch"
+              if [ "$SUSFS_REF" = pinned ]; then
+                ref="$(jq -r --arg b "$branch" '.susfs[$b] // empty' .github/pins.json)"
+                [ -n "$ref" ] || { echo "::error::.github/pins.json has no susfs commit for $branch"; exit 1; }
+              else
+                ref="$SUSFS_REF"; [ "$ref" = auto ] && ref="$branch"
+              fi
+              # One commit per branch for the whole run, so jobs starting later cannot pick up a newer push.
+              sha="$ref"
+              if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+                sha=""
+                for attempt in 1 2 3; do
+                  sha="$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git "refs/heads/$ref" "refs/tags/$ref" 2>/dev/null \
+                    | awk -v r="$ref" '$2 == "refs/heads/" r { h = $1 } $2 == "refs/tags/" r "^{}" { d = $1 } $2 == "refs/tags/" r { t = $1 }
+                        END { print (h != "" ? h : (d != "" ? d : t)) }' || true)"
+                  [ -n "$sha" ] && break
+                  sleep 5
+                done
+                [ -n "$sha" ] || { echo "::error::susfs4ksu ref '$ref' did not resolve"; exit 1; }
+              fi
+              susfs_shas="$(jq -c --arg k "$key" --arg s "$sha" '. + {($k): $s}' <<<"$susfs_shas")"
               ver=""
               # The || true below is what makes these attempts happen. This step
               # runs under `set -euo pipefail`, so without it a curl -f that gets
@@ -373,15 +426,16 @@ jobs:
               # took down a 90-leg dispatch that way (run 41499457662). The version
               # string only feeds susfs_plan in the summary, so unknown beats dead.
               for attempt in 1 2 3; do
-                ver="$(curl -fsSL --max-time 30 "https://gitlab.com/simonpunk/susfs4ksu/-/raw/$ref/kernel_patches/include/linux/susfs.h" 2>/dev/null \
+                ver="$(curl -fsSL --max-time 30 "https://gitlab.com/simonpunk/susfs4ksu/-/raw/$sha/kernel_patches/include/linux/susfs.h" 2>/dev/null \
                   | sed -n 's/^#define[[:space:]]\+SUSFS_VERSION[[:space:]]\+"\([^"]*\)".*/\1/p' | head -n1 || true)"
                 [ -n "$ver" ] && break
                 sleep 5
               done
-              echo "  🧷 SUSFS $branch @ $ref: ${ver:-unknown}"
-              susfs_plan="${susfs_plan:+$susfs_plan · }$branch ${ver:-unknown}"
+              echo "  🧷 SUSFS $branch @ ${sha:0:8}: ${ver:-unknown}"
+              susfs_plan="${susfs_plan:+$susfs_plan · }$branch ${ver:-unknown} (${sha:0:8})"
               if [ -z "$susfs_version" ]; then susfs_version="${ver:-unknown}"; elif [ "$susfs_version" != "${ver:-unknown}" ]; then susfs_version="mixed"; fi
             done
+            merged_matrix="$(jq --argjson m "$susfs_shas" 'map(.susfs_sha = $m["\(.android_version)-\(.kernel_version)"])' <<<"$merged_matrix")"
             [ "$SUSFS_REF" = auto ] || susfs_plan="ref $SUSFS_REF · $susfs_plan"
           fi
           echo "  ✅ SUSFS: $susfs_plan"
@@ -416,7 +470,9 @@ jobs:
           ksu_ref="${{ fromJSON(steps.set-matrix.outputs.ksu_options_normalized)[0].hash }}"
           
           ksu_display=""
-          if [[ "$ksu_ref" =~ ^[0-9a-f]{40}$ ]]; then
+          if [ -n "${{ steps.set-matrix.outputs.ksu_pin_sha }}" ]; then
+            ksu_display+="📌 \`$ksu_type\`, \`$ksu_ref\` pinned (\`${{ steps.set-matrix.outputs.ksu_resolved_hash }}\`)"
+          elif [[ "$ksu_ref" =~ ^[0-9a-f]{40}$ ]]; then
             ksu_display+="📌 \`$ksu_type\`, \`$ksu_ref\`"
           else
             ksu_display+="🔀 \`$ksu_type\`, \`$ksu_ref\` (\`${{ steps.set-matrix.outputs.ksu_resolved_hash }}\`)"
@@ -475,11 +531,6 @@ jobs:
           
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "> **💡 Note:** Hashes are resolved at run time via API calls before builds start." >> $GITHUB_STEP_SUMMARY
-          
-          if [[ "${{ inputs.op_model }}" == android*-*.* ]]; then
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "> **⚠️ Android-Kernel Filter:** Only A16 devices will be built for \`${{ inputs.op_model }}\`" >> $GITHUB_STEP_SUMMARY
-          fi
 
   mirror_toolchain:
     needs: set-op-model
@@ -562,10 +613,18 @@ jobs:
               n=$((n+1))
               if [ "$n" -ge 3 ]; then
                 echo "::error::apt-get $1 failed after $n attempts"
+                if [ "$1" = install ]; then
+                  echo "apt sources on this runner:"
+                  grep -rhsE '^(deb |URIs:|Suites:)' /etc/apt/sources.list /etc/apt/sources.list.d/ || true
+                fi
                 return 1
               fi
               echo "apt-get $1 failed or stalled, retry $n/3"
               sleep 15
+              # "update" can succeed and still leave no Ubuntu packages listed, so refresh before retrying an install.
+              if [ "$1" = install ]; then
+                timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get $APT_OPTS update -qq || true
+              fi
             done
           }
           # The runner image ships third-party apt sources (Chrome, Microsoft)
@@ -668,7 +727,7 @@ jobs:
         id: prepare_config
         shell: bash
         run: |
-          echo "config_json=$(jq -nc --argjson m '${{ toJSON(matrix) }}' '$m | del(.ksu_type, .ksu_hash, .ksu_resolved_hash)')" >> "$GITHUB_OUTPUT"
+          echo "config_json=$(jq -nc --argjson m '${{ toJSON(matrix) }}' '$m | del(.ksu_type, .ksu_hash, .ksu_resolved_hash, .susfs_sha)')" >> "$GITHUB_OUTPUT"
 
       - name: 🔨 Build Kernel
         id: build
@@ -685,7 +744,7 @@ jobs:
           rekernel_module: ${{ inputs.rekernel_module }}
           enable_bore: ${{ inputs.enable_bore }}
           bore_default_on: ${{ inputs.bore_default_on }}
-          susfs_ref: ${{ inputs.susfs_ref }}
+          susfs_ref: ${{ matrix.susfs_sha || inputs.susfs_ref }}
           spoof_config_gz: ${{ inputs.spoof_config_gz || 'config' }}
           clean: ${{ inputs.clean_build }}
           debug: ${{ inputs.debug }}
@@ -892,7 +951,7 @@ jobs:
       REPO_NAME: ${{ github.event.repository.name }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       NOMOUNT_VERSION: ${{ needs.set-op-model.outputs.nomount_version }}
-      RELEASE_NAME: 'BakaSU 📦 NoMount (v${{ needs.set-op-model.outputs.nomount_version }})'
+      RELEASE_NAME: 'BakaSU · NMS ${{ needs.set-op-model.outputs.nomount_version }}'
     steps:
       - name: 📥 Checkout code
         uses: actions/checkout@v6
@@ -1097,6 +1156,22 @@ jobs:
 
       - name: 📝 Generate Device List and Final Release Notes
         id: generate-notes
+        env:
+          RN_KSU_TYPE: ${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].type }}
+          RN_KSU_REF: ${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].hash }}
+          RN_KSU_RESOLVED_HASH: ${{ needs.set-op-model.outputs.ksu_resolved_hash }}
+          RN_OPTIMIZE_LEVEL: ${{ inputs.optimize_level }}
+          RN_CLEAN_BUILD: ${{ inputs.clean_build }}
+          RN_ENABLE_BORE: ${{ inputs.enable_bore }}
+          RN_BORE_DEFAULT_ON: ${{ inputs.bore_default_on }}
+          RN_SUSFS_VERSION: ${{ needs.set-op-model.outputs.susfs_version }}
+          RN_PATCHES_REF: ${{ inputs.patches_ref || 'main' }}
+          RN_ENABLE_ADIOS: ${{ inputs.enable_adios }}
+          RN_DEBUG: ${{ inputs.debug }}
+          RN_BUILD_TIMESTAMP: ${{ inputs.build_timestamp }}
+          RN_OP_MODEL: ${{ inputs.op_model }}
+          RN_OP_TARGET_MODEL: ${{ inputs.op_target_model != '' && inputs.op_target_model || 'all' }}
+          RN_TOOLCHAIN_SYNC: ${{ (inputs.mirror_toolchains || inputs.make_release) && '✅' || '❌' }}
         run: |
           echo "=== Start building the release notes ==="
 
@@ -1137,12 +1212,12 @@ jobs:
             fi
           done
           
-          ksu_type="${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].type }}"
-          ksu_ref="${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].hash }}"
-          ksu_resolved_hash="${{ needs.set-op-model.outputs.ksu_resolved_hash }}"
+          ksu_type="${RN_KSU_TYPE}"
+          ksu_ref="${RN_KSU_REF}"
+          ksu_resolved_hash="${RN_KSU_RESOLVED_HASH}"
           
-          OPTIMIZE_LEVEL="${{ inputs.optimize_level }}"
-          CLEAN_BUILD="${{ inputs.clean_build }}"
+          OPTIMIZE_LEVEL="${RN_OPTIMIZE_LEVEL}"
+          CLEAN_BUILD="${RN_CLEAN_BUILD}"
           
           
           
@@ -1156,15 +1231,28 @@ jobs:
             MOD_GET="Download \`$MOD_ASSET\` from the [NoMount Suite release](${MOD_URL})."
           fi
 
-          if [ "${{ inputs.enable_bore }}" = "true" ]; then
-            if [ "${{ inputs.bore_default_on }}" = "true" ]; then BORE_STATE="compiled in and **active from boot**"; else BORE_STATE="compiled in but **dormant**, enable at \`/proc/sys/kernel/sched_bore\`"; fi
+          if [ "${RN_ENABLE_BORE}" = "true" ]; then
+            if [ "${RN_BORE_DEFAULT_ON}" = "true" ]; then BORE_STATE="compiled in and **active from boot**"; else BORE_STATE="compiled in but **dormant**, enable at \`/proc/sys/kernel/sched_bore\`"; fi
           else
             BORE_STATE="not built into this release"
           fi
+          SUSFS_VER="${RN_SUSFS_VERSION}"
+          [[ "$SUSFS_VER" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || SUSFS_VER=""
+          for z in downloaded-artifacts/AK3_*.zip; do
+            [ -z "$SUSFS_VER" ] || break
+            [ -f "$z" ] || continue
+            SUSFS_VER=$(unzip -p "$z" '*_A1[0-9].txt' 2>/dev/null | grep -m1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+            [ -n "$SUSFS_VER" ] && break
+          done
+          RELEASE_TITLE="BakaSU · ${SUSFS_VER:+SUSFS $SUSFS_VER · }NMS $NOMOUNT_VERSION"
+          echo "RELEASE_TITLE=$RELEASE_TITLE" >> "$GITHUB_ENV"
           cat << EOF > release_notes.md
-          # BakaSU 📦 NoMount (v$NOMOUNT_VERSION)
+          # $RELEASE_TITLE
           
-          **A custom OnePlus kernel + a mountless hiding add-on.** Two downloads: flash the kernel, then add the module on top. For OxygenOS and ColorOS 16 and 17.
+          **OnePlus kernels with BakaSU root, SUSFS, the BORE and ADIOS schedulers, BBRv3 and critical CVE fixes.** For OxygenOS and ColorOS 16 and 17. NoMount is built in too, and stays off unless you install its module.
+          EOF
+
+          cat << EOF > nomount_section.md
 
           ---
 
@@ -1172,13 +1260,13 @@ jobs:
 
           | | Download | Where it's from | How to install |
           |---|---|---|---|
-          | 1️⃣ **Kernel** | \`AK3_<device>_…zip\` (pick yours below) | built by this repo's CI | Kernel Flasher / BakaSU Manager |
+          | 1️⃣ **Kernel** | \`AK3_<device>_…zip\` (pick yours above) | built by this repo's CI | Kernel Flasher / BakaSU Manager |
           | 2️⃣ **BakaSU Manager** | $MGR_TABLE_ASSET | upstream CI, fetched at release time | $MGR_TABLE_HOW |
-          | 3️⃣ **NoMount Suite** | \`$MOD_ASSET\` | the separate [NoMount project](${{ github.server_url }}/${MOD_REPO}/releases/latest) | BakaSU Manager → Modules → Install from storage |
+          | 3️⃣ **NoMount Suite** | \`$MOD_ASSET\` | the separate [NoMount project](${GITHUB_SERVER_URL}/${MOD_REPO}/releases/latest) | BakaSU Manager → Modules → Install from storage |
 
-          > The kernel has NoMount **compiled in but dormant**. The **NoMount Suite module activates it**. You need both.
+          > The kernel works on its own, but NoMount is **compiled in and dormant**. Without the **NoMount Suite module** it hides nothing.
 
-          ## 🔴 Step 3 (required): install NoMount Suite
+          ## 🫥 Optional: NoMount Suite (needed for hiding)
 
           After flashing the kernel and rebooting:
 
@@ -1186,13 +1274,13 @@ jobs:
 
           Then: BakaSU Manager → **Modules → Install from storage** → select \`$MOD_ASSET\` → **reboot**.
 
-          > _This copy of the Suite is pinned to \`$MOD_VER\` and does not update itself. The [NoMount project's own release](${{ github.server_url }}/${MOD_REPO}/releases/latest) is always current, and once installed the Suite offers its own in-app update._
+          > _This copy of the Suite is pinned to \`$MOD_VER\` and does not update itself. The [NoMount project's own release](${GITHUB_SERVER_URL}/${MOD_REPO}/releases/latest) is always current, and once installed the Suite offers its own in-app update._
           > _One metamodule at a time: remove any existing metamodule and reboot before installing this one._
           EOF
 
           if compgen -G "downloaded-artifacts/ReKernel_*.zip" > /dev/null; then
           RK_LIST=$(for z in downloaded-artifacts/ReKernel_*.zip; do echo "- \`$(basename "$z")\`"; done)
-          cat << EOF >> release_notes.md
+          cat << EOF >> nomount_section.md
 
           ## 🧊 Optional: Re-Kernel module
 
@@ -1206,16 +1294,8 @@ jobs:
           EOF
           fi
 
-          SUSFS_VER='${{ needs.set-op-model.outputs.susfs_version }}'
-          [[ "$SUSFS_VER" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || SUSFS_VER=""
-          for z in downloaded-artifacts/AK3_*.zip; do
-            [ -z "$SUSFS_VER" ] || break
-            [ -f "$z" ] || continue
-            SUSFS_VER=$(unzip -p "$z" '*_A1[0-9].txt' 2>/dev/null | grep -m1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
-            [ -n "$SUSFS_VER" ] && break
-          done
           if [ -n "$SUSFS_VER" ]; then
-          cat << EOF >> release_notes.md
+          cat << EOF >> features_section.md
 
           ## 🧷 SUSFS
 
@@ -1224,7 +1304,7 @@ jobs:
           EOF
           fi
           CVE_TMP=$(mktemp -d)
-          if git clone -q --depth 1 --filter=blob:none --sparse -b "${{ inputs.patches_ref || 'main' }}" \
+          if git clone -q --depth 1 --filter=blob:none --sparse -b "${RN_PATCHES_REF}" \
                https://github.com/Bouteillepleine/kernel_patches.git "$CVE_TMP/kp" 2>/dev/null &&
              git -C "$CVE_TMP/kp" sparse-checkout set common/cve experimental >/dev/null 2>&1; then
             python3 .github/scripts/cve_table.py "$CVE_TMP/kp/common/cve" > "$CVE_TMP/table.md" || : > "$CVE_TMP/table.md"
@@ -1236,18 +1316,18 @@ jobs:
               echo ""
               echo "## 🛡️ Security backports"
               echo ""
-              echo "**${CVE_COUNT}** critical upstream CVE fixes are backported into these kernels (exploited in the wild, app-reachable use-after-free in binder / futex / af_unix / epoll / timers / pipe / memfd, remote TCP and IP-fragment bugs, or a crafted exFAT drive). Per kernel: ${CVE_PER}. Each device applies only what its tree still lacks; its build log lists the result per CVE."
+              echo "**${CVE_COUNT}** critical upstream CVE fixes are backported into these kernels (exploited in the wild, app-reachable use-after-free in binder / futex / af_unix / epoll / timers / pipe / memfd, a wacom HID bug reachable through /dev/uhid from adb shell, remote TCP and IP-fragment bugs, or a crafted exFAT drive). Per kernel: ${CVE_PER}. Each device applies only what its tree still lacks; its build log lists the result per CVE."
               echo ""
               echo "<details><summary>Show the CVE list</summary>"
               echo ""
               cat "$CVE_TMP/table.md"
               echo ""
               echo "</details>"
-            } >> release_notes.md
+            } >> features_section.md
           fi
 
           ADIOS_VER=$(grep -m1 -ohE 'ADIOS_VERSION "[^"]+"' "$CVE_TMP"/kp/experimental/adios_ioscheduler_6.12.patch 2>/dev/null | cut -d'"' -f2 || true)
-          if [ "${{ inputs.enable_adios }}" = "true" ]; then
+          if [ "${RN_ENABLE_ADIOS}" = "true" ]; then
             ADIOS_STATE="**${ADIOS_VER:-built in}**, the default I/O scheduler on every kernel"
           else
             ADIOS_STATE="not built into this release"
@@ -1257,15 +1337,15 @@ jobs:
           else
             RK_STATE="❌"
           fi
-          if [ "${{ inputs.debug }}" = "true" ]; then
+          if [ "${RN_DEBUG}" = "true" ]; then
             DBG_STATE="✅ · \`debug_<device>.zip\` per device in the Assets (vmlinux, System.map, Module.symvers)"
           else
             DBG_STATE="❌"
           fi
-          RN_TS='${{ inputs.build_timestamp }}'
+          RN_TS="${RN_BUILD_TIMESTAMP}"
           if [ -z "$RN_TS" ]; then RN_TS="auto (build time)"; else RN_TS="\`$RN_TS\`"; fi
 
-          cat << EOF >> release_notes.md
+          cat << EOF >> features_section.md
 
           ## ⚡ Performance and codegen
 
@@ -1291,7 +1371,7 @@ jobs:
 
           ## 📦 Built Devices (${#device_info[@]} total)
 
-          **Feature key:** 🐦 HMBIRD · 🫥 NoMount · 🚀 BBR · 🛡️ BBG · 🌐 TTL · 🧱 IP_SET & IPv6 NAT · 🔧 Unicode Fix · 💻 Droidspaces · 🔃 NTSync · 🧠 BORE
+          **Feature key:** 🐦 HMBIRD · 🫥 NoMount · 🚀 BBR · 🛡️ BBG · 🌐 TTL · 🧱 IP_SET & IPv6 NAT · 🔧 Unicode Fix · 💻 Droidspaces · 🔃 NTSync · 🧠 BORE · 💾 ADIOS
 
           > Features differ per device: each row lists what that ZIP has.
 
@@ -1302,8 +1382,10 @@ jobs:
           |-------|----------------|------------------------------|----------|
           EOF
           
+          fw_rows=()
           while IFS= read -r full_key; do
             [ -z "$full_key" ] && continue
+            stock_rel="-"
             
             IFS='|' read -r model kernel_ver _ _ _ zipfile <<< "${device_info["$full_key"]}"
             
@@ -1312,15 +1394,16 @@ jobs:
             feature_flags=$(jq -r --arg MODEL "$model" --arg ORIG_MODEL "$possible_orig_model" '
               ([ .[] | select(.model == $ORIG_MODEL) ][0]) //
               ([ .[] | select(.model == $MODEL) ][0]) |
-              "\(.hmbird // false)\t\(.NMS // false)\t\(.bbr // false)\t\(.bbr3 // false)\t\(.bbg // false)\t\(.ttl // false)\t\(.ip_set // false)\t\(.unicode // false)\t\(.ds // false)\t\(.ntsync // false)\t\(.uname // "")"
+              "\(.hmbird // false)\t\(.NMS // false)\t\(.bbr // false)\t\(.bbr3 // false)\t\(.bbg // false)\t\(.ttl // false)\t\(.ip_set // false)\t\(.unicode // false)\t\(.ds // false)\t\(.ntsync // false)\t\(.stock_release // "-")\t\(.covers // "-")\t\(.uname // "")"
             ' <<< "$JSON_BUILD_DATA")
             
             features=()
+            covers="-"
             if [[ -z "$feature_flags" ]]; then
               echo "Warning: No JSON entry found for model: $model" >&2
               features_str="N/A"
             else
-              IFS=$'\t' read -r hmbird nms bbr bbr3 bbg ttl ip_set unicode ds ntsync op_uname <<< "$feature_flags"
+              IFS=$'\t' read -r hmbird nms bbr bbr3 bbg ttl ip_set unicode ds ntsync stock_rel covers op_uname <<< "$feature_flags"
               
               [[ "$hmbird" == "true" ]] && features+=("🐦 HMBIRD")
               [[ "$nms" == "true" ]] && features+=("🫥 NoMount")
@@ -1331,6 +1414,8 @@ jobs:
               [[ "$unicode" == "true" ]] && features+=("🔧 Unicode Fix")
               [[ "$ds" == "true" ]] && features+=("💻 Droidspaces")
               [[ "$ntsync" == "true" ]] && features+=("🔃 NTSync")
+              [ "${RN_ENABLE_BORE}" = "true" ] && features+=("🧠 BORE")
+              [ "${RN_ENABLE_ADIOS}" = "true" ] && features+=("💾 ADIOS")
               
               total=${#features[@]}
               if [ $total -eq 0 ]; then
@@ -1357,11 +1442,16 @@ jobs:
             
             download_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${NEW_TAG}/${zipfile}.zip"
             model_link="[$model]($download_url)"
+            [ "$covers" != "-" ] && model_link+="<br><sub>${covers}</sub>"
             if [ -n "$op_uname" ]; then
               banner="${full_kv}-${kernel_ver%%-*}-${op_uname}"
             else
               banner="n/a"
             fi
+            if [ "$stock_rel" != "-" ]; then
+              banner="$stock_rel"
+            fi
+            [ "$banner" = "n/a" ] || fw_rows+=("$banner|$kernel_ver|$model|$covers")
             printf "| %s | %-16s | \`%s\` | %-48s |\n" \
               "$model_link" "$kernel_ver" "$banner" "$features_str" >> release_notes.md
           done < <(printf '%s\n' "${!device_info[@]}" | sort)
@@ -1377,6 +1467,10 @@ jobs:
           cat << EOF >> release_notes.md
 
           </details>
+          EOF
+          cat nomount_section.md >> release_notes.md
+          [ ! -f features_section.md ] || cat features_section.md >> release_notes.md
+          cat << EOF >> release_notes.md
 
           ---
 
@@ -1405,13 +1499,13 @@ jobs:
           | **Optimization Level** | \`$OPTIMIZE_LEVEL\` |
           | **Clean Build** | $( [ "$CLEAN_BUILD" = "true" ] && echo "✅ Yes (no ccache)" || echo "❌ No (ccache enabled)" ) |
           | **Compiler** | Clang (version varies by device) |
-          | **Build target** | \`${{ inputs.op_model }}\` · model \`${{ inputs.op_target_model != '' && inputs.op_target_model || 'all' }}\` · ${#device_info[@]} devices |
+          | **Build target** | \`${RN_OP_MODEL}\` · model \`${RN_OP_TARGET_MODEL}\` · ${#device_info[@]} devices |
           | **Kernel timestamp** | $RN_TS |
-          | **Toolchain sync** | ${{ (inputs.mirror_toolchains || inputs.make_release) && '✅' || '❌' }} |
+          | **Toolchain sync** | ${RN_TOOLCHAIN_SYNC} |
           | **ADIOS I/O scheduler** | $ADIOS_STATE |
           | **BORE scheduler** | $BORE_STATE |
           | **Codegen** | AutoFDO + MLGO wherever the tree ships a profile and the toolchain carries the model |
-          | **CVE backports** | ${CVE_COUNT:-n/a} critical fixes from \`kernel_patches/common/cve\` @ \`${{ inputs.patches_ref || 'main' }}\` |
+          | **CVE backports** | ${CVE_COUNT:-n/a} critical fixes from \`kernel_patches/common/cve\` @ \`${RN_PATCHES_REF}\` |
           | **KMI check** | every device build compares its exported symbol CRCs with the stock GKI ABI, result in that build's summary |
           | **Hiding stack** | NoMount $NOMOUNT_VERSION${SUSFS_VER:+ + SUSFS $SUSFS_VER} |
           | **Re-Kernel module** | $RK_STATE |
@@ -1511,7 +1605,7 @@ jobs:
           
           ## 📜 Changelog
 
-          See the [Releases page](${{ github.server_url }}/${{ github.repository }}/releases) for the full history.
+          See the [Releases page](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases) for the full history.
           
           ---
           
@@ -1521,13 +1615,30 @@ jobs:
           
           EOF
           
+          python3 .github/scripts/firmware_note.py "${fw_rows[@]}" > firmware_note.md
           cat << EOF >> release_notes.md
 
           ---
-          <sub>Build: $(date -u '+%Y-%m-%d %H:%M UTC') · run \`${{ github.run_id }}\` · [workflow log](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})</sub>
+          <sub>Build: $(date -u '+%Y-%m-%d %H:%M UTC') · run \`${GITHUB_RUN_ID}\` · [workflow log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})</sub>
           EOF
-          if [ -s .github/release-changelog.md ]; then
-            awk -v f=.github/release-changelog.md '!d && /^---$/ { print "## 📝 What changed"; print ""; while ((getline l < f) > 0) print l; print ""; d = 1 } { print }' release_notes.md > release_notes.tmp
+          # A changelog the last release already showed is stale: leave it out rather than repeat old news.
+          changelog=.github/release-changelog.md
+          if [ -s "$changelog" ]; then
+            prev="$(gh release list --repo "${GITHUB_REPOSITORY}" --exclude-drafts --limit 30 --json tagName,publishedAt \
+              --jq '[.[] | select(.tagName | startswith("nm"))] | sort_by(.publishedAt) | last | .tagName // empty' 2>/dev/null || true)"
+            prev_body=""
+            [ -z "$prev" ] || prev_body="$(gh release view "$prev" --repo "${GITHUB_REPOSITORY}" --json body --jq .body 2>/dev/null | tr -d '\r' || true)"
+            if [ -n "$prev_body" ] && [[ "$prev_body" == *"$(tr -d '\r' < "$changelog")"* ]]; then
+              echo "::warning::$changelog is unchanged since $prev, so What changed is left out. Update it for this release."
+              changelog=""
+            fi
+          fi
+          if [ -s "$changelog" ]; then
+            awk -v f="$changelog" '!d && /^---$/ { print "## 📝 What changed"; print ""; while ((getline l < f) > 0) print l; print ""; d = 1 } { print }' release_notes.md > release_notes.tmp
+            mv release_notes.tmp release_notes.md
+          fi
+          if [ -s firmware_note.md ]; then
+            awk -v f=firmware_note.md '!d && /^---$/ { while ((getline l < f) > 0) print l; d = 1 } { print }' release_notes.md > release_notes.tmp
             mv release_notes.tmp release_notes.md
           fi
           echo "--- Final Release Notes ---"
@@ -1551,7 +1662,7 @@ jobs:
           gh release create "${{ env.NEW_TAG }}" \
             --repo "${{ env.REPO_OWNER }}/${{ env.REPO_NAME }}" \
             --target "$TARGET" \
-            --title "${{ env.RELEASE_NAME }}" \
+            --title "${RELEASE_TITLE:-$RELEASE_NAME}" \
             --notes-file release_notes.md \
             --draft
 
