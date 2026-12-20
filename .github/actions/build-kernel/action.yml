@@ -435,7 +435,7 @@ runs:
         MSM_KERNEL_DIR="$KERNEL_PLATFORM_DIR/msm-kernel"
         AK3_DIR="$CONFIG_DIR/AnyKernel3"
         DEBUG_ARTIFACTS_DIR="$GITHUB_WORKSPACE/debug_artifacts"
-        KERNEL_PATCHES_DIR="$GITHUB_WORKSPACE/kernel_patches"
+        KERNEL_PATCHES_DIR="$GITHUB_WORKSPACE/bouton_kernel_patches"
         KSU_DIR="$KERNEL_PLATFORM_DIR/KernelSU"
         mkdir -p "$ARTIFACTS_DIR"
         mkdir -p "$DEBUG_ARTIFACTS_DIR"
@@ -856,7 +856,6 @@ runs:
           return 1
         }
         
-        retry_clone "https://github.com/WildKernels/kernel_patches.git" "main" "1"
         _pref="${{ inputs.patches_ref }}"
         retry_clone "https://github.com/Bouteillepleine/kernel_patches.git" "${_pref:-main}" "1" "bouton_kernel_patches"
         echo "kernel_patches ref: ${_pref:-main}"
@@ -1090,6 +1089,11 @@ runs:
           fi
         fi
 
+        TT="$KERNEL_PLATFORM_FOLDER/KernelSU/kernel/manager/throne_tracker.c"
+        if grep -q susfs_parse_sus_path_app_strings "$TT" 2>/dev/null; then
+          sed -i '0,/^#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER$/s//#ifdef CONFIG_KSU_SUSFS/' "$TT"
+        fi
+
         cd "$KERNEL_PLATFORM_FOLDER/KernelSU"
 
         KSU_COMMIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -1129,7 +1133,6 @@ runs:
         {
           printf '%s\n' 'CONFIG_KSU=y'
           printf '%s\n' 'CONFIG_KSU_MULTI_MANAGER_SUPPORT=y'
-          printf '%s\n' 'CONFIG_KSU_TOOLKIT_SUPPORT=y'
           printf 'CONFIG_KSU_FULL_NAME_FORMAT="%s-⚡Ultra⚡@BakaSU"\n' "${TAG_NAME}"
         } >> "$DEFCONFIG"
 
@@ -1282,6 +1285,8 @@ runs:
 
         patch -p1 --forward -F3 < "$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/ktime_get_warn_once.patch"
         grep -q "WARN_ON_ONCE(timekeeping_suspended)" kernel/time/timekeeping.c
+        patch -p1 --forward -F3 < "$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/seq_lseek_null_guard.patch"
+        grep -q "if (unlikely(!m))" fs/seq_file.c
         
         if [ "$OP_HMBIRD" = true ]; then
           echo "Patching hmbird!"
@@ -1663,6 +1668,10 @@ runs:
         
         echo "Patch to fix kernel panic caused by oplus_bsp_midas"
         patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/0001-Return-ghost-task-if-task-is-null-and-is-requested-b.patch"
+
+        echo "Capping pid_max at 32768 (oplus_bsp_sched_assist indexes a 32768-entry table by pid)"
+        sed -i -E 's/^((static )?int pid_max_max = )PID_MAX_LIMIT;/\1PID_MAX_DEFAULT;/' kernel/pid.c
+        grep -qE '^(static )?int pid_max_max = PID_MAX_DEFAULT;' kernel/pid.c
         
         cat >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" <<EOF
         CONFIG_SYSVIPC=y
@@ -1884,7 +1893,10 @@ runs:
         PATCHFILE="$MODDIR/0001-module-Add-module-intercept-and-overlay-mechanism-${ANDROID_VER}-${KERNEL_VER}.patch"
         payloads=()
         KO="$MODDIR/modules/inte_${ANDROID_VER}-${KERNEL_VER}.ko"
-        if [ -f "$KO" ]; then payloads+=("$KO|inte.ko"); else echo "No committed inte.ko for ${ANDROID_VER}-${KERNEL_VER}"; fi
+        KMI_GEN=$(sed -n 's/^KMI_GENERATION=//p' "$COMMON_KERNEL_FOLDER/build.config.constants" 2>/dev/null || true)
+        if [ ! -f "$KO" ]; then echo "No committed inte.ko for ${ANDROID_VER}-${KERNEL_VER}"
+        elif [ "$KMI_GEN" != 6 ]; then echo "inte.ko is KMI gen 6, this tree is gen ${KMI_GEN:-unknown}; not embedding"
+        else payloads+=("$KO|inte.ko"); fi
         if [ ${#payloads[@]} -eq 0 ]; then
           echo "No module_overlay payloads; skipping."
           exit 0
@@ -2317,6 +2329,7 @@ runs:
           nms/sm8750|nms/sm8850|nms/sm8845)
             if echo 'int main(void){return 0;}' | clang -mcpu=oryon-1 --target=aarch64-linux-gnu -fsyntax-only -x c - >/dev/null 2>&1; then
               KCFLAGS_EXTRA="-mcpu=oryon-1 ${KCFLAGS_EXTRA}"
+              ORYON_ON=true
               echo "🧠 -mcpu=oryon-1 enabled for $OP_BRANCH"
             else
               echo "::warning::$CLANG_VERSION does not accept -mcpu=oryon-1; building $OP_BRANCH generic"
@@ -2505,7 +2518,7 @@ runs:
             || { echo "::error::${sym} must remain enabled for the Android app sandbox"; exit 1; }
         done
 
-        for sym in CONFIG_KSU CONFIG_KSU_MULTI_MANAGER_SUPPORT CONFIG_KSU_TOOLKIT_SUPPORT; do
+        for sym in CONFIG_KSU CONFIG_KSU_MULTI_MANAGER_SUPPORT; do
           grep -q "^${sym}=y" "$OUT/.config" \
             || { echo "::error::${sym} was dropped by olddefconfig (not defined by the KSU source?)"; exit 1; }
         done
@@ -3206,7 +3219,6 @@ runs:
         archive: false
         compression-level: 0
         retention-days: 7
-
 
     - name: Upload ccache log
       if: success() && inputs.debug == 'true' && steps.build_kernel_step.conclusion == 'success'
