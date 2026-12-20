@@ -2,6 +2,9 @@
 
 ## 0. Picking the right ZIP
 
+A kernel ZIP is named `AK3_<device>_<GKI branch>-<kernel version>_<root>_<root build>_NMS_<NoMount version>.zip`,
+for example `AK3_OP-SNAPDRAGON_android16-6.12.69_BAKASU_35292_NMS_1.36.8.zip`.
+
 Run `uname -r` on the device and match the **whole** string, field for field, against the
 `uname -r` column of the release you are downloading from:
 
@@ -19,9 +22,11 @@ The sublevel on its own is **not** enough. On the OnePlus 15 every 6.12 ZIP read
 
 | ZIP | `uname -r` | OxygenOS build |
 |---|---|---|
-| `...android16-6.12.23...` | `6.12.23-android16-5-...` | 16.0.10.500 |
-| `...android16-6.12.58...` | `6.12.58-android16-6-...` | 16.0.10.601 |
-| `...android16-6.12.69...` | `6.12.69-android16-6-...` | 17.0.0.105 |
+| `AK3_OP15_android16-6.12.23_...` | `6.12.23-android16-5-...` | 16.0.10.500 |
+| `AK3_OP15_android16-6.12.58_...` | `6.12.58-android16-6-...` | 16.0.10.601 |
+| `AK3_OP-SNAPDRAGON_android16-6.12.69_...` | `6.12.69-android16-6-...` | 17.0.0.105 |
+
+`OP-SNAPDRAGON` is one build for the OnePlus 15, 15T, 15R, Ace 6T, Pad 3 Pro and Pad 4. Its 6.12.81 and 6.12.92 ZIPs report the same `6.12.69-android16-6-...` and need the same firmware.
 
 OnePlus crossed KMI generation 5 -> 6 at 16.0.10.601, and every vendor module is
 `modversions`, so a ZIP from the wrong side of that line loads none of them and the device
@@ -40,8 +45,8 @@ banners it compared. To cross-flash deliberately (see the non-OnePlus list below
   </tr>
 </table>
 
- - Currently All the kernels are built from Android 15 Manifest.
- - Do not use the zips after Major Android OTA (a15 -> a16) unless its verified in <a href="https://t.me/WildKernels">WildKernels</a> Telegram group or other sources like XDA.
+ - The kernels cover OxygenOS and ColorOS 16 and 17.
+ - After a major OTA (16 to 17), check `uname -r` again before flashing: the new ROM usually brings a new kernel.
 
 ## 2. Non-OnePlus Devices
 ### List of verified devices 

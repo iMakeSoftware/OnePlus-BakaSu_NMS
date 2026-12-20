@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drop build legs that would produce a zip some other leg already produces.
 
-The AK3 name is AK3_<base model>_<os>_<VERSION.PATCHLEVEL.SUBLEVEL>_..., and
+The AK3 name is AK3_<base model>_<VERSION.PATCHLEVEL.SUBLEVEL>_..., and
 ZIP_MODEL strips the -X.Y.Z suffix off the config's model on purpose: the file
 names the device and the kernel it carries, not which config built it. So two
 configs for one device that resolve to the same sublevel are the same
@@ -92,7 +92,7 @@ def fetch_sublevel(fetch, repo, revision):
 
 def resolve(entry, manifests_dir, cache):
     name = entry.get("manifest") or ""
-    path = os.path.join(manifests_dir, (entry.get("os_version") or "").lower(), name)
+    path = os.path.join(manifests_dir, name)
     if not os.path.isfile(path):
         return None, "no manifest file at %s" % path
     try:
@@ -129,9 +129,7 @@ def main():
         wanted = {}
         for e in entries:
             name = e.get("manifest") or ""
-            path = os.path.join(
-                args.manifests, (e.get("os_version") or "").lower(), name
-            )
+            path = os.path.join(args.manifests, name)
             if not os.path.isfile(path):
                 continue
             try:

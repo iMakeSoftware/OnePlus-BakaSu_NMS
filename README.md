@@ -1,66 +1,123 @@
 <div align="center">
 
-# OnePlus · BakaSU · NoMount · SuSfS 2.4.0
+# OnePlus · BakaSU · NMS · SUSFS
 
-### A custom OnePlus kernel + a **mountless** hiding add-on
+Custom kernels for OnePlus phones and tablets: BakaSU root, SUSFS, the BORE and ADIOS schedulers, BBRv3 and critical CVE fixes. NoMount (NMS) is built in too, and stays off unless you install its module.
 
 **English** | [简体中文](README_zh.md)
-
-*Automated AnyKernel3 builds for dozens of OnePlus models, with `BakaSU` root and **NoMount** hookless VFS redirection baked in.*
 
 [![Latest Release](https://img.shields.io/github/v/release/Bouteillepleine/OnePlus-BakaSu_NMS?style=for-the-badge&logo=github&label=Latest%20Release&color=6C4AB6)](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Bouteillepleine/OnePlus-BakaSu_NMS/total?style=for-the-badge&logo=icloud&logoColor=white&label=Downloads&color=2E8B57)](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Bouteillepleine/OnePlus-BakaSu_NMS/build-kernel-release.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Build)](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/actions)
+[![SUSFS](https://img.shields.io/badge/SUSFS-v2.4.0-C2410C?style=for-the-badge)](https://gitlab.com/simonpunk/susfs4ksu)
 [![Stars](https://img.shields.io/github/stars/Bouteillepleine/OnePlus-BakaSu_NMS?style=for-the-badge&logo=github&color=E3B341)](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/stargazers)
+[![Website](https://img.shields.io/badge/Website-bouteillepleine.github.io-0A7EA4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://bouteillepleine.github.io/)
 
-**Based on [WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/OnePlus_KernelSU_SUSFS)**
+Based on [WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/OnePlus_KernelSU_SUSFS)
 
 </div>
 
 > [!WARNING]
-> A custom kernel can disable hardware key-attestation, so **Google Wallet** tap-to-pay, Play Integrity **STRONG**, and some banking apps may stop working. Unlocking the bootloader **wipes your data**. Back up your stock `boot.img` first. Flash at your own risk.
+> A custom kernel can break hardware key attestation: Google Wallet tap-to-pay, Play Integrity STRONG and some banking apps may stop working. Unlocking the bootloader wipes your data. Back up your stock `boot.img` and flash at your own risk.
 
----
+| ⬇️ Download | 📲 Install |
+|---|---|
+| [Download the latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest)<br>Your device's kernel ZIP and the manager APK | 1. Flash the kernel ZIP with [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases)<br>2. Install the manager APK<br>3. Reboot<br>Details: [Installation](#installation) |
 
-## A kernel plus an add-on
+## What's in a release
 
-Every release contains two things. Flash the kernel first, then add NoMount Suite on top.
-
-|  | The kernel, built here | NoMount Suite, the add-on |
+| | File | Notes |
 |---|---|---|
-| **What it is** | AnyKernel3 ZIP (`AK3_<device>_…zip`) with `BakaSU` root and `CONFIG_NOMOUNT=y` compiled in | `00_NoMount-Module-vX.Y.Z.zip`, the metamodule that switches NoMount **on** |
-| **Where it comes from** | This repo's GitHub Actions, one ZIP per device | The separate **[NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite)**, attached to each release as an add-on (sorted to the top of the Assets list) |
-| **How you install it** | Flash with **Kernel Flasher** or **BakaSU Manager** | **BakaSU Manager → Modules → Install from storage** |
-| **Get it now** | [⬇️ Latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest) | [⬇️ Latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest). It's at the top of the Assets list |
+| Kernel | `AK3_<device>_….zip` | One per build. Flash it with Kernel Flasher |
+| Manager | `BakaSU_<build>_normal.apk` | Use this one: a manager from another build won't talk to this kernel |
+| NoMount Suite (optional) | `00_NoMount-Module-vX.Y.Z.zip` | First in Assets. See [NoMount Suite](#nomount-suite-optional) |
 
-> [!IMPORTANT]
-> **The kernel on its own does nothing visible.** NoMount is *compiled in* but stays **dormant** until the **NoMount Suite** module activates it. NoMount Suite is the part that carries your injection rules, the WebUI, and the spoofing. Think of it like a Magisk/KSU module. **You need both.**
+**[Download the latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest)**
 
-## SUSFS (v2.4.0)
+## Features
 
-Every kernel has **SUSFS** compiled in, patched from [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)
-at build time (the version is in the release notes and the build summary).
+✅ every build · ☑️ some devices · ⚙️ opt-in · – not available
 
-The `susfs_ref` workflow input picks the susfs4ksu ref: `auto` follows the gki branch of each device,
-a 40-char SHA pins a release, empty builds without SUSFS.
+| Feature | 5.10 | 5.15 | 6.1 | 6.6 | 6.12 |
+|---|:-:|:-:|:-:|:-:|:-:|
+| [BakaSU root](https://github.com/Baka-SU/BakaSU) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite) | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
+| [SUSFS v2.4.0](https://gitlab.com/simonpunk/susfs4ksu) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [VPNHide](https://github.com/soranerai/vpnhide_next) | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
+| [Critical CVE fixes](https://github.com/Bouteillepleine/kernel_patches) | 12 | 16 | 20 | 21 | 19 |
+| [BORE CPU scheduler](https://github.com/firelzrd/bore-scheduler) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [ADIOS I/O scheduler](https://github.com/firelzrd/adios) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [BBRv3 and ECN (TCP)](https://github.com/google/bbr) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [WireGuard](https://www.wireguard.com/) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| IP sets, IPv6 NAT, TTL target | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Unicode fix | ✅ | ✅ | ✅ | ✅ | ✅ |
+| KMI check vs stock | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [BBG LSM](https://github.com/vc-teahouse/Baseband-guard) | ✅ | ✅ | ✅ | ✅ | ⚙️ |
+| HMBIRD scheduler | – | – | – | ✅ | ☑️ |
+| [AutoFDO](https://github.com/google/autofdo) | – | – | – | – | ✅ |
+| [MLGO register allocation](https://github.com/google/ml-compiler-opt) | – | – | ☑️ | ✅ | ✅ |
+| Oryon CPU tuning (`-mcpu=oryon-1`) | – | – | – | ☑️ | ☑️ |
+| [NTSync](https://docs.kernel.org/userspace-api/ntsync.html) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS/releases) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Extra optimisation patches | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
+| -O3 build | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
+| [Re-Kernel module](https://github.com/Sakion-Team/Re-Kernel) | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
 
-SUSFS `v2.3.0` and `v2.4.0` are accepted. A newer one fails the build rather than producing a
-half-patched kernel, so pin `susfs_ref` if `auto` moves ahead of this repo.
+Per-feature notes and how to switch each one off: [docs/features.md](docs/features.md).
 
----
+- **ADIOS** is 43% faster than mq-deadline on cold app launches under write load. [Benchmark](docs/adios-benchmark.md).
+- **Security**: 25 critical upstream CVE fixes, applied only where the source still lacks them. [List](docs/cve.md).
 
-## Why NoMount
+### Opt-in
 
-Most hiding solutions mount something, an `overlayfs` or a bind mount, to swap files in.
-Every mount is a line in `/proc/mounts` and an `st_dev` mismatch a detector can read.
+| Option | Turn on with |
+|---|---|
+| NoMount Suite | install the `00_` module, see [NoMount Suite](#nomount-suite-optional) |
+| BBG LSM on 6.12 | `bbg` in the device config |
+| Extra optimisation patches | `opt` in the device config |
+| -O3 instead of -O2 | `optimize_level` input |
+| Re-Kernel module, wakes frozen apps for NoActive, Freezeit and similar | `rekernel_module` input |
 
-NoMount serves your modules with no mounts at all. It's a hookless, per-inode VFS
-redirection inside the kernel:
+## Supported devices
 
-- **Nothing in the mount table.** No overlay, no bind mounts.
-- **Per-app, per-file.** Redirect only the files you pick, only for the UIDs you pick.
-- **Nothing to catch.** You can't be caught hiding a mount that never existed.
-- **Driven from the WebUI.** Rules, per-app hiding and health checks, inside your manager.
+<!-- generated by .github/scripts/device_table.py from configs; regenerate when configs change -->
+49 devices, 95 builds.
+
+| Kernel | Devices |
+|---|---|
+| `android16-6.12` | OnePlus 15, OnePlus 15R, OnePlus 15T, OnePlus Ace 6 Ultra, OnePlus Ace 6T, OnePlus Pad 3 Pro, OnePlus Pad 4, OnePlus Pad Lite |
+| `android15-6.6` | OnePlus 13, OnePlus 13S, OnePlus 13T, OnePlus Nord 6, OnePlus Ace 5 Pro, OnePlus Ace 5 Ultra, OnePlus Ace 6, OnePlus Turbo 6, OnePlus Pad 2 (MT6991), OnePlus Pad 2 Pro, OnePlus Pad 3 (SM8750) |
+| `android14-6.1` | OnePlus 12, OnePlus 13R, OnePlus Nord 4, OnePlus Nord CE4 Lite, OnePlus Nord 5, OnePlus Nord CE5, OnePlus Nord CE6, OnePlus Nord CE6 Lite, OnePlus Ace 3 Pro, OnePlus Ace 3V, OnePlus Ace 5, OnePlus Ace 5 Racing, OnePlus Turbo 6V, OnePlus Turbo 6X, OnePlus Pad 2 (SM8650), OnePlus Pad Go 2, OnePlus Pad 3 (MT6897), OnePlus Pad Pro |
+| `android13-5.15` | OnePlus 11, OnePlus 12R, OnePlus Open, OnePlus Nord CE4, OnePlus Ace 2 Pro, OnePlus Ace 3 |
+| `android12-5.10` | OnePlus 10 Pro, OnePlus 11R, OnePlus Nord 3, OnePlus Ace 2, OnePlus Ace 2V, OnePlus Pad (MT6983) |
+
+A kernel ZIP is named `AK3_<device>_<GKI branch>-<kernel version>_<root>_<root build>_NMS_<NoMount version>.zip`, for example `AK3_OP-SNAPDRAGON_android16-6.12.69_BAKASU_35292_NMS_1.36.8.zip`.
+
+The builds cover OxygenOS and ColorOS 16 and 17.
+
+### 6.12.69 firmware
+
+On `6.12.69` firmware you can also flash our `android16-6.12.81` or `android16-6.12.92` kernel: `uname -r` still shows `6.12.69-android16-6-g5fd39602326e-ab16372235-4k`, which keeps Play Integrity green. This covers the OnePlus 15, 15T, 15R, Ace 6T, Pad 3 Pro and Pad 4 (`AK3_OP-SNAPDRAGON_…`); the Ace 6 Ultra gets `android16-6.12.69` only.
+
+Each release's `00_DOWNLOADS.md` lists every ZIP with its SHA256.
+
+## Installation
+
+You need an unlocked bootloader, a backup of your stock `boot.img`, and [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases).
+
+1. From the [latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest), download your kernel ZIP and `BakaSU_<build>_normal.apk`.
+2. Flash the kernel ZIP with Kernel Flasher.
+3. Install `BakaSU_<build>_normal.apk`. Use the attached APK: a manager from another build won't talk to this kernel. When the release also has a `_spoofed.apk`, that one runs under a random package name, so a package scan finds no known root manager.
+4. Reboot.
+
+BakaSU mounts modules only through a metamodule. Without one, root works, but the files modules place under `system/` aren't mounted. Install one metamodule: [NoMount Suite](#nomount-suite-optional) or another of your choice.
+
+> [!NOTE]
+> If you use the spoofed APK, its package name changes with each build. Update hiding rules that name it.
+
+## NoMount Suite (optional)
+
+NoMount Suite is a metamodule. Other metamodules mount module files over the system partitions, and apps can find those mounts. NoMount mounts nothing: the kernel serves module files in place, per file and per app. Rules, per-app hiding and health checks live in its WebUI, inside your manager.
 
 <table>
   <tr>
@@ -79,176 +136,58 @@ redirection inside the kernel:
   </tr>
 </table>
 
-<sub>Tap a screenshot to enlarge.</sub>
+1. Download `00_NoMount-Module-vX.Y.Z.zip` from the [latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest).
+2. In the manager: Modules → Install from storage → the ZIP. If another metamodule is installed, remove it and reboot first.
+3. Reboot, then open NoMount Suite in the manager. The WebUI should show Active.
 
----
+If three boots in a row never finish, NoMount disables itself and the fourth comes up without it.
 
-## What else is in the kernel
-
-- **BakaSU**, kernel-level root.
-- **AutoFDO**, profile-guided codegen using the AOSP profile matched to each kernel sublevel.
-- **MLGO register allocation**, ML-guided allocation on targets whose toolchain ships the model.
-- **BORE** (Burst-Oriented Response Enhancer), a scheduler that favours low-burst interactive
-  tasks. On by default; `sched_bore` in `/proc/sys/kernel` turns it off at runtime without a
-  reboot.
-- **BBRv3 and ECN** for TCP.
-- **WireGuard**, built into the kernel.
-- **IP sets and IPv6 NAT**, and the netfilter **TTL target**.
-- **sched_ext**, the extensible scheduler framework, on kernels that carry it, with
-  HMBIRD on the targets that support it.
-- A **Unicode** fix patch.
-
-<details>
-<summary><b>🛡️ Security backports</b> — 23 critical upstream CVE fixes (click to expand)</summary>
-
-<!-- generated by .github/scripts/cve_table.py from kernel_patches/common/cve; regenerate when the series changes -->
-
-Bugs exploited in the wild, app-reachable use-after-frees (binder, futex, af_unix, epoll, timers,
-pipe, memfd), remote TCP and IP-fragment bugs, and an exFAT bug reachable from a plugged-in drive.
-Fixes per kernel: 5.10: **9** · 5.15: **13** · 6.1: **18** · 6.6: **19** · 6.12: **17**. Each kernel applies only the fixes its source still lacks; the build
-log lists the result per CVE.
-
-| CVE | Fix | Kernels |
-|---|---|---|
-| [CVE-2024-50154](https://nvd.nist.gov/vuln/detail/CVE-2024-50154) | tcp/dccp: Don't use timer_pending() in reqsk_queue_unlink(). | 5.10 · 5.15 |
-| [CVE-2024-53206](https://nvd.nist.gov/vuln/detail/CVE-2024-53206) | tcp: Fix use-after-free of nreq in reqsk_timer_handler(). | 5.15 · 6.1 |
-| [CVE-2025-38236](https://nvd.nist.gov/vuln/detail/CVE-2025-38236) | af_unix: Don't leave consecutive consumed OOB skbs. | 5.15 · 6.1 · 6.6 |
-| [CVE-2025-38352](https://nvd.nist.gov/vuln/detail/CVE-2025-38352) | posix-cpu-timers: fix race between handle_posix_cpu_timers() and posix_cpu_timer_del() | 5.15 · 6.1 |
-| [CVE-2025-39977](https://nvd.nist.gov/vuln/detail/CVE-2025-39977) | futex: Prevent use-after-free during requeue-PI | 6.1 · 6.6 |
-| [CVE-2025-40214](https://nvd.nist.gov/vuln/detail/CVE-2025-40214) | af_unix: Initialise scc_index in unix_add_edge(). | 6.1 · 6.6 |
-| [CVE-2026-31554](https://nvd.nist.gov/vuln/detail/CVE-2026-31554) | futex: Require sys_futex_requeue() to have identical flags | 6.12 |
-| [CVE-2026-43074](https://nvd.nist.gov/vuln/detail/CVE-2026-43074) | eventpoll: defer struct eventpoll free to RCU grace period | 6.6 · 6.12 |
-| [CVE-2026-43499](https://nvd.nist.gov/vuln/detail/CVE-2026-43499) | rtmutex: Use waiter::task instead of current in remove_waiter() | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-53361](https://nvd.nist.gov/vuln/detail/CVE-2026-53361) | af_unix: Set gc_in_progress to true in unix_gc(). | 6.1 · 6.6 · 6.12 |
-| [CVE-2026-63808](https://nvd.nist.gov/vuln/detail/CVE-2026-63808) | exfat: fix potential use-after-free in exfat_find_dir_entry() | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-63952](https://nvd.nist.gov/vuln/detail/CVE-2026-63952) | memfd: deny writeable mappings when implying SEAL_WRITE | 6.6 · 6.12 |
-| [CVE-2026-64109](https://nvd.nist.gov/vuln/detail/CVE-2026-64109) | af_unix: Fix UAF read of tail->len in unix_stream_data_wait() | 6.6 · 6.12 |
-| [CVE-2026-64468](https://nvd.nist.gov/vuln/detail/CVE-2026-64468) | binder: fix UAF in binder_free_transaction() | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-64469](https://nvd.nist.gov/vuln/detail/CVE-2026-64469) | binder: fix UAF in binder_thread_release() | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-64560](https://nvd.nist.gov/vuln/detail/CVE-2026-64560) | posix-cpu-timers: Prevent UAF caused by non-leader exec() race | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-74662](https://nvd.nist.gov/vuln/detail/CVE-2026-74662) | inet: frags: publish queues before arming timer | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-80521](https://nvd.nist.gov/vuln/detail/CVE-2026-80521) | af_unix: Unlink scc_entry in unix_del_edge(). | 6.1 · 6.6 · 6.12 |
-| [CVE-2026-90003](https://nvd.nist.gov/vuln/detail/CVE-2026-90003) | futex: Prevent rcuwait use-after-free during requeue PI | 6.1 · 6.6 · 6.12 |
-| [CVE-2026-98260](https://nvd.nist.gov/vuln/detail/CVE-2026-98260) | exec: Cleanup POSIX timers right after de_thread() | 6.1 · 6.6 · 6.12 |
-| [CVE-2026-98374](https://nvd.nist.gov/vuln/detail/CVE-2026-98374) | tcp: fix use-after-free of retransmit_skb_hint in tcp_send_synack() | 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-98432](https://nvd.nist.gov/vuln/detail/CVE-2026-98432) | ipv4: free inet_opt and ireq_opt after an RCU grace period | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-| [CVE-2026-99203](https://nvd.nist.gov/vuln/detail/CVE-2026-99203) | pipe: preserve existing fasync readers on writer setup failure | 5.10 · 5.15 · 6.1 · 6.6 · 6.12 |
-
-</details>
-
-### Opt-in
-
-Set in `configs/`, or at dispatch time for the ones marked as inputs:
-
-- **ADIOS** I/O scheduler (`enable_adios` input).
-- **BBG LSM** (`bbg`).
-- **NTSync** (`ntsync`), Win32-style sync primitives.
-- **Droidspaces** (`ds`), enables SYSVIPC without breaking the KMI.
-- Extra **optimisation patches** (`opt`).
-- **-O3** instead of -O2 (`optimize_level` input).
-
----
-
-## Supported devices
-
-One build fans out to dozens of OnePlus models, Android 13 to 16, kernel 5.10 to 6.12.
-See the [**latest release**](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest) for the full, per-device list, or browse:
-
-```text
-configs/
-```
-
----
-
-## Installation
-
-**Prerequisites:** unlocked bootloader · a backed-up stock `boot.img` · **[Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases)** installed.
-
-1. **Download** the [latest release](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases/latest) and grab **both**:
-   - the **kernel** ZIP matching your exact device / OS / kernel base, and
-   - the **`00_NoMount-Module-vX.Y.Z.zip`** add-on (top of the Assets list).
-2. **Flash the kernel** ZIP with **Kernel Flasher** (or **BakaSU Manager**).
-3. **Install the BakaSU Manager APK** attached to the release: `BakaSU_<build>_normal.apk` or `BakaSU_<build>_spoofed.apk`, one of the two.
-4. **Add NoMount Suite:** BakaSU Manager → **Modules → Install from storage** → select `00_NoMount-Module-…zip`.
-   > Already have a metamodule? Remove it and reboot **first**: only one metamodule can be active at a time.
-5. **Reboot.**
-6. Open **BakaSU Manager → NoMount Suite → Open**. The WebUI should show **Active** with your rules.
-
-Safety net: three boots in a row that never finish and NoMount disables itself, so the
-fourth comes up without it. Keep your stock `boot.img` handy either way.
-
----
+Without the Suite, the NoMount code in the kernel stays idle.
 
 ## Updating and removing
 
-- **Update**: re-flash the kernel ZIP **and** NoMount Suite together (keep them a matched set).
-- **After an OTA**: the system update restores the stock kernel; just re-flash the release.
-- **Remove**: delete NoMount Suite in BakaSU Manager and reboot, then flash a stock boot image (or take an OTA) to drop the custom kernel.
-
----
+| | |
+|---|---|
+| **Update** | Flash the new kernel ZIP, and NoMount Suite with it if you use it. |
+| **After an OTA** | The update restores the stock kernel, so flash the release again. |
+| **Remove** | If you use NoMount Suite, delete it in the manager and reboot. Then flash your stock `boot.img` (or take an OTA). |
 
 ## FAQ
 
-**Do I really need the module?** Yes. The kernel ships NoMount dormant and the Suite activates it. No Suite, no hiding.
-
-**Where does the module come from?** It's a **separate add-on**, maintained in the [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite) and attached to each release as `00_NoMount-Module-vX.Y.Z.zip` (named to sort to the top of the Assets).
-
-**Can I keep my current kernel and just flash the module?** No. NoMount must be compiled into the kernel (`CONFIG_NOMOUNT=y`), so use the kernel from this release.
-
-**Will it pass Play Integrity or my bank?** NoMount removes the mount signal. It cannot restore hardware key-attestation, which a custom kernel may break (STRONG, Wallet). Test with your own apps.
-
----
+| Question | Answer |
+|---|---|
+| **Do I need NoMount Suite?** | No. Any metamodule mounts your modules. Pick NoMount Suite if you want no mounts for apps to find, and per-app rules. |
+| **Can I use NoMount Suite on another kernel?** | The `00_` ZIP attached here needs NoMount built into the kernel, as it is in these builds. For other GKI kernels, NoMount Suite ships an `01_` ZIP that loads NoMount as a kernel module; see [its README](https://github.com/Bouteillepleine/NoMount-Suite#supported-kernels). |
+| **Will it pass Play Integrity or my bank?** | A custom kernel may break hardware key attestation (STRONG, Wallet), and nothing here restores it. NoMount Suite only removes the mount signal. Test with your own apps. |
 
 ## Building it yourself
 
-Via GitHub Actions:
+See [docs/building.md](docs/building.md).
 
-```text
-Actions → Build and Release OnePlus Kernels → Run workflow
-```
+## Credits
 
-Root option:
+| Project | By |
+|---|---|
+| [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite) | Contributors, built on [maxsteeel/nomount](https://github.com/maxsteeel/nomount) |
+| [BakaSU](https://github.com/Baka-SU/BakaSU) | BakaSU developers |
+| [SUSFS](https://gitlab.com/simonpunk/susfs4ksu) | simonpunk |
+| [VPNHide Next](https://github.com/soranerai/vpnhide_next) | soranerai, built on [VPNHide](https://github.com/okhsunrog/vpnhide) by okhsunrog; the builds patch in its [kernel backend](https://github.com/soranerai/vpnhide_next_backend) |
+| [AnyKernel3](https://github.com/osm0sis/AnyKernel3) | osm0sis and contributors |
+| [WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/OnePlus_KernelSU_SUSFS) | fatalcoder524, the build framework this is forked from |
+| [OnePlusOSS](https://github.com/OnePlusOSS) | Kernel source |
+| [BORE](https://github.com/firelzrd/bore-scheduler) and [ADIOS](https://github.com/firelzrd/adios) | Masahito Suzuki (firelzrd) |
+| [BBRv3](https://github.com/google/bbr/tree/v3) | Google's BBR team (Neal Cardwell, Yuchung Cheng and others), backported by fatalcoder524 |
+| HMBIRD scheduler | OPlus (Dao Huang), built on sched_ext by Tejun Heo (Meta), ported by luigimak and fatalcoder524 |
+| [Baseband-guard](https://github.com/vc-teahouse/Baseband-guard) | vc-teahouse |
+| [NTSync](https://docs.kernel.org/userspace-api/ntsync.html) | Elizabeth Figura (CodeWeavers), Android backport by [luigimak](https://github.com/luigimak) |
+| [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) | Ravindu Deshan (ravindu644), KMI-safe SYSVIPC patches by [nullptr-t-oss](https://github.com/nullptr-t-oss) and [lateautumn233](https://github.com/lateautumn233) |
+| Extra optimisation patches | [Sultan Alsawaf](https://github.com/kerneltoast), [Panchajanya1999](https://github.com/Panchajanya1999), [ztc1997](https://github.com/ztc1997), Arjan van de Ven and others |
+| [ZyC Clang](https://github.com/ZyCromerZ/Clang) | ZyCromerZ, the base of [our Clang fork](https://github.com/Bouteillepleine/Clang) used for the OnePlus 13, 13S, 13T, Ace 5 Pro, Ace 6, Pad 2 Pro and Pad 3 builds |
+| [Re-Kernel](https://github.com/Sakion-Team/Re-Kernel) | Sakion Team |
+| Testing | Community testers and contributors |
 
-```json
-[{"type":"BAKASU","hash":"main"}]
-```
-
-> **First run:** enable **Force toolchain sync before build** (auto-on for releases). Required once to populate the toolchain cache.
-
----
-
-## Links
-
-- [BakaSU](https://github.com/BakaSU/BakaSU) · [BakaSU Manager releases](https://github.com/BakaSU/BakaSU/releases)
-- [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite), the hiding add-on
-- [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher)
-- [Releases](https://github.com/Bouteillepleine/OnePlus-BakaSu_NMS/releases)
-
----
-
-## Donations
-
-Appreciated, never expected.
-
-- PayPal: [paypal.me/fatalcoder524](https://paypal.me/fatalcoder524)
-- DM on Telegram for UPI donations!
-
-## Acknowledgments
-
-- **[NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite)** &amp; all contributors (built on **[maxsteeel/nomount](https://github.com/maxsteeel/nomount)**)
-- **BakaSU**, the root solution
-- **AnyKernel3** by osm0sis and contributors
-- **[WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/OnePlus_KernelSU_SUSFS)**, the excellent OnePlus build framework this is forked from
-- **[simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)**, SUSFS, patched into every kernel here
-- **OnePlusOSS**, kernel source
-- Community testers and contributors
-
----
+To support fatalcoder524, author of the upstream WildKernels framework: [PayPal](https://paypal.me/fatalcoder524), or UPI via [Telegram](https://t.me/anonymous_yolo).
 
 ## License
 
-[GPL-2.0](LICENSE), the same license as the kernel this builds.
-
-Kernel source comes from **OnePlusOSS** (GPL-2.0); the build framework is forked from
-**[WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/OnePlus_KernelSU_SUSFS)**.
-The **NoMount Suite** add-on is a separate project; see [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite) for its own license.
+[GPL-2.0](LICENSE), the same license as the kernel. NoMount Suite is a separate project with [its own license](https://github.com/Bouteillepleine/NoMount-Suite).

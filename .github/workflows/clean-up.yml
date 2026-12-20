@@ -17,6 +17,8 @@ name: 🧹 Cleanup Caches and Workflow Runs
 # access, which is why read-only jobs still take `contents: write`.
 
 on:
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
       cleanup_type:
@@ -78,6 +80,7 @@ on:
           - OP11r
           - OP12
           - OP12-6.1.118
+          - OP12-6.1.157
           - OP12r
           - OP12r-5.15.167
           - OP13
@@ -91,10 +94,11 @@ on:
           - OP13r-6.1.141
           - OP15-6.12.23
           - OP15-6.12.58
-          - OP15-6.12.69
-          - OP15-6.12.81
           - OP15T
           - OP15r
+          - OP-SNAPDRAGON-6.12.69
+          - OP-SNAPDRAGON-6.12.81
+          - OP-SNAPDRAGON-6.12.92
 
           # OnePlus Nord / N series
           - OP-NORD-3
@@ -106,6 +110,7 @@ on:
           - OP-NORD-5-6.1.118
           - OP-NORD-5-6.1.141
           - OP-NORD-6
+          - OP-NORD-6-6.6.118
           - OP-NORD-CE-5
           - OP-NORD-CE-5-6.1.134
           - OP-NORD-CE4-LITE
@@ -119,12 +124,16 @@ on:
           - OP-ACE-2V
           - OP-ACE-3
           - OP-ACE-3-5.15.167
+          - OP-ACE-3-5.15.197
           - OP-ACE-3-PRO
           - OP-ACE-3-PRO-6.1.118
+          - OP-ACE-3-PRO-6.1.157
           - OP-ACE-3V
           - OP-ACE-3V-6.1.118
+          - OP-ACE-3V-6.1.157
           - OP-ACE-5
           - OP-ACE-5-6.1.118
+          - OP-ACE-5-6.1.157
           - OP-ACE-5-PRO
           - OP-ACE-5-PRO-6.6.89
           - OP-ACE-5-RACE
@@ -134,6 +143,7 @@ on:
           - OP-ACE-6
           - OP-ACE-6-6.6.89
           - OP-ACE-6-ULTRA
+          - OP-ACE-6-ULTRA-6.12.69
           - OP-ACE-6T
           - OP-TURBO-6
           - OP-TURBO-6V
@@ -144,20 +154,24 @@ on:
           # Tablets / foldables
           - OP-OPEN
           - OP-OPEN-5.15.167
+          - OP-OPEN-5.15.197
           - OP-PAD-2-MT6991
           - OP-PAD-2-PRO
           - OP-PAD-2-PRO-6.6.89
           - OP-PAD-2-SM8650
           - OP-PAD-2-SM8650-6.1.118
+          - OP-PAD-2-SM8650-6.1.157
           - OP-PAD-3-MT6897
           - OP-PAD-3-PRO
           - OP-PAD-3-SM8750
           - OP-PAD-3-SM8750-6.6.89
           - OP-PAD-4
           - OP-PAD-GO-2
+          - OP-PAD-GO-2-6.1.157
           - OP-PAD-LITE
           - OP-PAD-MT6983
           - OP-PAD-PRO
+          - OP-PAD-PRO-6.1.157
 
       cache_age_days:
         description: 'old_only: age in days (stale_only uses 2x this)'
@@ -240,7 +254,7 @@ jobs:
         uses: actions/github-script@v9
         env:
           CCACHE_BUDGET_GB: ${{ inputs.ccache_budget_gb }}
-          FORCE_CLEANUP: ${{ inputs.force_cleanup }}
+          FORCE_CLEANUP: ${{ inputs.force_cleanup || github.event_name == 'schedule' }}
         with:
           script: |
             const fs = require('fs');
@@ -384,7 +398,7 @@ jobs:
       contents: write
     if: |
       needs.analyze.result == 'success' &&
-      (inputs.cleanup_type == 'cache_only' || inputs.cleanup_type == 'full_cleanup')
+      ((inputs.cleanup_type || 'cache_only') == 'cache_only' || (inputs.cleanup_type || 'cache_only') == 'full_cleanup')
 
     steps:
       - uses: actions/checkout@v6
@@ -402,12 +416,12 @@ jobs:
       - name: 🗑️ Prune
         uses: actions/github-script@v9
         env:
-          CACHE_PATTERN: ${{ inputs.cache_pattern }}
-          DEVICE_FILTER: ${{ inputs.device_filter }}
+          CACHE_PATTERN: ${{ inputs.cache_pattern || 'superseded' }}
+          DEVICE_FILTER: ${{ inputs.device_filter || 'ALL' }}
           KEEP_PER_GROUP: ${{ inputs.keep_per_group }}
           CACHE_AGE_DAYS: ${{ inputs.cache_age_days }}
           DRY_RUN: ${{ inputs.dry_run }}
-          FORCE_CLEANUP: ${{ inputs.force_cleanup }}
+          FORCE_CLEANUP: ${{ inputs.force_cleanup || github.event_name == 'schedule' }}
           SHOULD_CLEANUP: ${{ needs.analyze.outputs.should_cleanup }}
         with:
           script: |
@@ -590,7 +604,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    if: ${{ inputs.prune_toolchain_cache }}
+    if: ${{ inputs.prune_toolchain_cache || github.event_name == 'schedule' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -725,7 +739,7 @@ jobs:
     name: 🗑️ Prune workflow runs
     runs-on: ubuntu-24.04
     if: |
-      inputs.cleanup_type == 'runs_only' || inputs.cleanup_type == 'full_cleanup'
+      (inputs.cleanup_type || 'cache_only') == 'runs_only' || (inputs.cleanup_type || 'cache_only') == 'full_cleanup'
 
     steps:
       - name: 🗑️ Clean old workflow runs
@@ -959,7 +973,7 @@ jobs:
           ### Drop every cache for one device
 
           ```bash
-          gh workflow run clean-up.yml -f cleanup_type=cache_only -f cache_pattern=all_caches -f device_filter=OP15-6.12.69 -f force_cleanup=true
+          gh workflow run clean-up.yml -f cleanup_type=cache_only -f cache_pattern=all_caches -f device_filter=OP-SNAPDRAGON-6.12.69 -f force_cleanup=true
           ```
 
           ### Prune orphaned toolchain mirror assets
