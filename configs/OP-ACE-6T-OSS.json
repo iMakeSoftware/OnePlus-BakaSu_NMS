@@ -1,8 +1,8 @@
 {
-  "model": "OP-ACE-6T-6.12.38",
+  "model": "OP-ACE-6T-OSS",
   "soc": "canoe",
   "branch": "nms/sm8845",
-  "manifest": "oneplus_ace_6t_6.12.38_w.xml",
+  "manifest": "oneplus_ace_6t_oss_w.xml",
   "android_version": "android16",
   "kernel_version": "6.12",
   "os_version": "A16",
