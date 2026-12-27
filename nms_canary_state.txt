@@ -1,5 +1,5 @@
 Baka-SU/BakaSU main 591cb52819a0c2fb5f4e3d1cf239eba5a201a842 (BakaSU root impl)
 Bouteillepleine/NoMount-Suite main 61e239e633b26e92b2ff9dcaac839718d6fec06b (Prism engine src)
-Bouteillepleine/kernel_patches main 337ce65d3e66df1041ec90d3f3567bff9a4f974d (our _ghost/_pathhide/_hook)
+Bouteillepleine/kernel_patches main a01cc5f81d8207745fe7b88d4bea5284686a1741 (our _ghost/_pathhide/_hook)
 simonpunk/susfs4ksu gki-android16-6.12 645cbae074d0c2d13490af771ec35326e399e816 (susfs kernel patch, UNPINNED)
 vc-teahouse/Baseband-guard main 48d9fdea643bcb41d204541400e9d8656b97a54f (baseband guard)
